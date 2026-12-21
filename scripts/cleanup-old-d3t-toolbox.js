@@ -177,10 +177,14 @@
 
     // ---------------- 3. The old buttons ----------------
     async function removeOldButtons() {
-        // A working solution holding the application ribbon. Prefer BBR's publisher.
-        const pubs = (await call("GET", "/publishers?$select=publisherid,uniquename,customizationprefix&$filter=customizationprefix ne ''&$top=50")).value;
-        const pub = pubs.find(p => p.uniquename === "BBR") || pubs.find(p => p.uniquename !== "MicrosoftCorporation" && p.uniquename !== OLD_PUBLISHER) || pubs[0];
-        if (!pub) throw new Error("no publisher to create the working solution with.");
+        // A working solution holding the application ribbon. Its publisher must be
+        // editable: publishers of managed solutions (BBR, once a managed Toolbox or
+        // LevelSide is installed) are read-only. The environment's default
+        // publisher always is editable.
+        const pubs = (await call("GET", "/publishers?$select=publisherid,uniquename,customizationprefix,isreadonly&$filter=isreadonly eq false&$top=100")).value
+            .filter(p => p.uniquename !== OLD_PUBLISHER && p.uniquename !== "MicrosoftCorporation");
+        const pub = pubs.find(p => /^DefaultPublisher/i.test(p.uniquename)) || pubs[0];
+        if (!pub) throw new Error("no editable publisher to create the working solution with.");
         let tempId = (await call("GET", `/solutions?$select=solutionid&$filter=uniquename eq '${TEMP_SOLUTION}'`)).value[0]?.solutionid;
         if (!tempId) {
             await call("POST", "/solutions", {
