@@ -29,13 +29,10 @@
         ? Xrm.Utility.getGlobalContext().getClientUrl()
         : window.location.origin;
     const api = `${clientUrl}/api/data/v9.2`;
-    const headers = {
-        "Accept": "application/json",
-        "Content-Type": "application/json; charset=utf-8",
-        "OData-MaxVersion": "4.0",
-        "OData-Version": "4.0",
-        "Prefer": "odata.maxpagesize=500"
-    };
+    const odata = { "Accept": "application/json", "OData-MaxVersion": "4.0", "OData-Version": "4.0" };
+    // Paging applies to reading the user list only; updates get plain headers.
+    const queryHeaders = { ...odata, "Prefer": "odata.maxpagesize=500" };
+    const updateHeaders = { ...odata, "Content-Type": "application/json", "If-Match": "*" };   // update only, never create
 
     // Users with at least one directly assigned role (optionally: or a role via one of their teams)
     const roleFilter = INCLUDE_TEAM_ROLES
@@ -52,7 +49,7 @@
     // ---- 1. Retrieve (all pages) ----
     const users = [];
     while (url) {
-        const res = await fetch(url, { headers, credentials: "same-origin" });
+        const res = await fetch(url, { headers: queryHeaders, credentials: "same-origin" });
         if (!res.ok) {
             console.error("Toolbox: query failed", res.status, await res.text());
             return;
@@ -69,11 +66,19 @@
         console.log("Toolbox: DRY RUN - nothing updated. Set DRY_RUN = false and run again to update these users.");
         return;
     }
-    if (!users.length) return;
-    if (!confirm(`Set ${FLAG} = Yes for ${users.length} user(s) in ${clientUrl}?`)) {
-        console.log("Toolbox: cancelled.");
+    if (!users.length) {
+        console.log("Toolbox: nothing to update.");
         return;
     }
+    const asked = Date.now();
+    if (!confirm(`Set ${FLAG} = Yes for ${users.length} user(s) in ${clientUrl}?`)) {
+        // A confirm the browser suppressed returns false at once, without showing anything.
+        console.warn(Date.now() - asked < 100
+            ? "Toolbox: the confirm box was blocked by the browser, so nothing was updated. Reload the page and run the script again."
+            : "Toolbox: cancelled, nothing updated.");
+        return;
+    }
+    console.log(`Toolbox: updating ${users.length} user(s)...`);
 
     // ---- 2. Update ----
     const ok = [], failed = [];
@@ -84,7 +89,7 @@
             try {
                 const res = await fetch(`${api}/systemusers(${u.systemuserid})`, {
                     method: "PATCH",
-                    headers: { ...headers, "If-Match": "*" },   // update only, never create
+                    headers: updateHeaders,
                     credentials: "same-origin",
                     body: JSON.stringify({ [FLAG]: true })
                 });
@@ -101,5 +106,10 @@
     await Promise.all(Array.from({ length: Math.min(PARALLEL_UPDATES, users.length) }, worker));
 
     console.log(`Toolbox: done. Updated ${ok.length}, failed ${failed.length}.`);
-    if (failed.length) console.table(failed);
+    if (failed.length) {
+        console.error("Toolbox: these users were not updated:");
+        console.table(failed);
+    } else {
+        console.log("Toolbox: users see the pane after they reload the page.");
+    }
 })();
